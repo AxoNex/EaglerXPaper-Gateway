@@ -10,7 +10,7 @@ Target transport is WebSocket (`ws://` or `wss://`, TLS off by default) and HAPr
 
 ## Current status
 
-This repository is still at the bootstrap stage. It contains tested, dependency-free building blocks for configuration, trusted forwarding-address resolution, PROXY protocol encoding, and a plain TCP backend handoff. The browser WebSocket/Eagler protocol terminator, Paper plugin bootstrap, runnable listener, and status/MOTD endpoint are not implemented yet, so this repository does **not** yet provide a runnable server gateway.
+This repository is still at the bootstrap stage. It contains tested, dependency-free building blocks for configuration, trusted forwarding-address resolution, PROXY protocol encoding, a plain TCP backend handoff, and bounded WebSocket upgrade/frame primitives. The browser WebSocket/Eagler protocol terminator, Paper plugin bootstrap, runnable listener, and status/MOTD endpoint are not implemented yet, so this repository does **not** yet provide a runnable server gateway.
 
 ## Building blocks
 
@@ -19,6 +19,7 @@ This repository is still at the bootstrap stage. It contains tested, dependency-
 - `GatewayConfig` validates listener, backend, TLS-file, PROXY-output, trusted-proxy, and status settings. TLS defaults off; PROXY output defaults off. Enabling TLS requires both configured files, but certificate loading is not wired yet. `status.protocol` must be supplied separately; `-1` means unset.
 - `BackendConnector` opens an ordinary TCP connection to the configured Paper/HAProxy endpoint. It optionally sends one PROXY v1/v2 header before forwarding bytes. When PROXY is enabled, the caller must supply a validated, resolved browser address and source port of the same address family. A bidirectional relay copies TCP bytes without inspecting Minecraft packets.
 - `MinecraftStatus` renders a Minecraft status JSON document from an explicitly supplied running-server version, a separate protocol number, MOTD, player counts, and an optional validated 64x64 PNG icon. Its `version.name` comes only from the supplied server version, not a gateway/plugin version constant. No Paper version probe or HTTP status listener is wired yet.
+- `WebSocketHandshake` parses a bounded HTTP/1.1 upgrade head without consuming following bytes, validates a GET upgrade request, and computes the RFC 6455 accept response. `WebSocketFrameCodec` reads bounded, masked client frames and writes unmasked server frames. These are framing primitives only: there is no socket accept loop, path/origin policy, subprotocol negotiation, Eagler handshake, encryption, compression, or Minecraft packet translation.
 
 These building blocks do **not** make the repository deployable as a plugin. There is no `plugin.yml`, no lifecycle integration, no WebSocket server, and no Eagler handshake implementation. Do not install this repository as a Paper plugin.
 
@@ -32,6 +33,7 @@ java -ea -cp out gateway.ProxyProtocolEncoderTest
 java -ea -cp out gateway.TrustedProxiesTest
 java -ea -cp out gateway.GatewayCoreTest
 java -ea -cp out gateway.MinecraftStatusTest
+java -ea -cp out gateway.WebSocketProtocolTest
 ```
 
 On Windows, compile with `javac -d out (Get-ChildItem src -Recurse -Filter *.java).FullName` in PowerShell, or use `mvn test` once the Maven build has been added.
