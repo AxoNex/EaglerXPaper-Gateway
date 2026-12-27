@@ -1,0 +1,32 @@
+# WebGateway
+
+An independent Paper-side gateway for browser Minecraft clients.
+
+## Intended deployment
+
+The gateway is a separate listener and a separate JVM plugin. It terminates the browser transport, attaches the authenticated client address as trusted forwarding metadata, and opens an ordinary backend connection to the configured HAProxy or Paper server. The backend remains authoritative for account login, encryption, whitelist, permissions, and world state.
+
+Target transport is WebSocket (`ws://` or `wss://`, TLS off by default) and HAProxy PROXY protocol v1/v2 for the backend. Velocity/Bungee forwarding, implicit TLS detection, and transparent port sharing are out of scope.
+
+## Current status
+
+This repository is at the bootstrap stage. It contains tested, dependency-free building blocks for trusted forwarding-address resolution and PROXY protocol encoding. The browser protocol terminator, Paper plugin bootstrap, backend relay, and status/MOTD endpoint are not implemented yet, so this repository does **not** yet provide a runnable server gateway.
+
+## Building blocks
+
+- `TrustedProxies` parses IPv4/IPv6 literal addresses and CIDR ranges. Forwarding headers are accepted only when the immediate socket peer belongs to an explicitly trusted range.
+- `ProxyProtocolEncoder` emits HAProxy PROXY protocol v1 and v2 headers for TCP over IPv4 or IPv6.
+
+## Development
+
+Sources target Java 17. The unit tests have no third-party dependencies:
+
+```bash
+javac -d out $(find src/main/java src/test/java -name '*.java')
+java -ea -cp out gateway.ProxyProtocolEncoderTest
+java -ea -cp out gateway.TrustedProxiesTest
+```
+
+On Windows, compile with `javac -d out (Get-ChildItem src -Recurse -Filter *.java).FullName` in PowerShell, or use `mvn test` once the Maven build has been added.
+
+No Paper API dependency is declared until the plugin bootstrap and a compatible Paper release are selected. Compatibility with a Paper version will only be claimed after an actual build and runtime test.
