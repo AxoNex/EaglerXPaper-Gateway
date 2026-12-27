@@ -11,21 +11,34 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.Key;
+import java.security.KeyStore;
+import java.security.SecureRandom;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Properties;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.TrustManagerFactory;
 
-/** Real-socket tests for relay framing, PROXY source resolution, and live status. */
+/** Real-socket tests for relay framing, TLS, PROXY source resolution, and live status. */
 public final class WebSocketGatewayIntegrationTest {
     private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
 
     public static void main(String[] args) throws Exception {
         relaysBinaryInBothDirections();
+        relaysBinaryOverTls();
         proxyHeaderRejectedFromUntrustedPeer();
         proxyHeaderAcceptedFromTrustedPeer();
         statusReportsProbedVersionProtocolAndPlayers();
@@ -62,6 +75,118 @@ public final class WebSocketGatewayIntegrationTest {
                 workers.shutdownNow();
             }
         }
+    }
+
+    private static void relaysBinaryOverTls() throws Exception {
+        Path directory = Files.createTempDirectory("gateway-tls-test-");
+        try {
+            Path certificateFile = directory.resolve("certificate.pem");
+            Path privateKeyFile = directory.resolve("private-key.pem");
+            createEphemeralTlsMaterial(directory, certificateFile, privateKeyFile);
+            try (ServerSocket backend = new ServerSocket(0, 5, LOOPBACK)) {
+                ExecutorService workers = Executors.newCachedThreadPool();
+                try {
+                    Future<?> echo = workers.submit(() -> echoOnce(backend));
+                    Properties p = base(backend.getLocalPort());
+                    p.setProperty("tls.enabled", "true");
+                    p.setProperty("tls.certificate", certificateFile.toString());
+                    p.setProperty("tls.private-key", privateKeyFile.toString());
+                    try (WebSocketGateway gateway = new WebSocketGateway(GatewayConfig.load(p)).start()) {
+                        try (Socket client = connectWebSocketTls(gateway.localPort(), certificateFile)) {
+                            byte[] payload = "tls-relay-check".getBytes(StandardCharsets.US_ASCII);
+                            sendFrame(client.getOutputStream(), 2, payload, true);
+                            byte[] expected = concat("ECHO:".getBytes(StandardCharsets.US_ASCII), payload);
+                            ByteArrayOutputStream received = new ByteArrayOutputStream();
+                            while (received.size() < expected.length) {
+                                Frame frame = readFrame(client.getInputStream());
+                                expect(frame.opcode == 2, "TLS relay emitted a non-binary frame");
+                                received.writeBytes(frame.payload);
+                            }
+                            expect(Arrays.equals(expected, received.toByteArray()),
+                                    "TLS relay changed the binary payload");
+                            sendFrame(client.getOutputStream(), 8, new byte[] { (byte) 0x03, (byte) 0xe8 }, true);
+                        }
+                        echo.get(5, TimeUnit.SECONDS);
+                    }
+                } finally {
+                    workers.shutdownNow();
+                }
+            }
+        } finally {
+            try (var paths = Files.walk(directory)) {
+                paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                    try {
+                        Files.deleteIfExists(path);
+                    } catch (IOException ignored) {
+                    }
+                });
+            }
+        }
+    }
+
+    /**
+     * Generates short-lived, self-signed test material at runtime so no private key is
+     * checked into the repository or reused from the host.
+     */
+    private static void createEphemeralTlsMaterial(Path directory, Path certificateFile,
+            Path privateKeyFile) throws Exception {
+        Path keytool = Path.of(System.getProperty("java.home"), "bin",
+                System.getProperty("os.name").toLowerCase().contains("win") ? "keytool.exe" : "keytool");
+        Path storeFile = directory.resolve("gateway-test.p12");
+        String password = UUID.randomUUID().toString().replace("-", "") + "Aa1!";
+        Process process = new ProcessBuilder(
+                keytool.toString(), "-genkeypair", "-alias", "gateway-test",
+                "-keyalg", "RSA", "-keysize", "2048", "-sigalg", "SHA256withRSA",
+                "-validity", "2", "-dname", "CN=localhost",
+                "-ext", "SAN=dns:localhost,ip:127.0.0.1",
+                "-storetype", "PKCS12", "-keystore", storeFile.toString(),
+                "-storepass", password, "-keypass", password, "-noprompt")
+                .redirectErrorStream(true).start();
+        byte[] output = process.getInputStream().readAllBytes();
+        if (!process.waitFor(30, TimeUnit.SECONDS) || process.exitValue() != 0) {
+            process.destroyForcibly();
+            throw new IOException("Ephemeral keytool generation failed: "
+                    + new String(output, StandardCharsets.UTF_8));
+        }
+        KeyStore store = KeyStore.getInstance("PKCS12");
+        try (InputStream in = Files.newInputStream(storeFile)) {
+            store.load(in, password.toCharArray());
+        }
+        Key key = store.getKey("gateway-test", password.toCharArray());
+        java.security.cert.Certificate certificate = store.getCertificate("gateway-test");
+        expect(key != null && certificate != null, "ephemeral keytool material was incomplete");
+        writePem(certificateFile, "CERTIFICATE", certificate.getEncoded());
+        writePem(privateKeyFile, "PRIVATE KEY", key.getEncoded());
+    }
+
+    private static void writePem(Path file, String label, byte[] der) throws IOException {
+        String body = Base64.getMimeEncoder(64, new byte[] {'\n'}).encodeToString(der);
+        Files.writeString(file, "-----BEGIN " + label + "-----\n" + body
+                + "\n-----END " + label + "-----\n", StandardCharsets.US_ASCII);
+    }
+
+    private static Socket connectWebSocketTls(int port, Path certificateFile) throws Exception {
+        X509Certificate certificate;
+        try (InputStream in = Files.newInputStream(certificateFile)) {
+            certificate = (X509Certificate) CertificateFactory.getInstance("X.509")
+                    .generateCertificate(in);
+        }
+        KeyStore trustStore = KeyStore.getInstance(KeyStore.getDefaultType());
+        trustStore.load(null, null);
+        trustStore.setCertificateEntry("gateway-test", certificate);
+        TrustManagerFactory trust = TrustManagerFactory.getInstance(
+                TrustManagerFactory.getDefaultAlgorithm());
+        trust.init(trustStore);
+        SSLContext context = SSLContext.getInstance("TLS");
+        context.init(null, trust.getTrustManagers(), new SecureRandom());
+        SSLSocket socket = (SSLSocket) context.getSocketFactory().createSocket();
+        socket.setSoTimeout(3000);
+        SSLParameters parameters = socket.getSSLParameters();
+        parameters.setEndpointIdentificationAlgorithm("HTTPS");
+        socket.setSSLParameters(parameters);
+        socket.connect(new InetSocketAddress("localhost", port), 3000);
+        socket.startHandshake();
+        return upgradeWebSocket(socket, port, "");
     }
 
     private static void proxyHeaderRejectedFromUntrustedPeer() throws Exception {
@@ -193,6 +318,11 @@ public final class WebSocketGatewayIntegrationTest {
         Socket socket = new Socket();
         socket.connect(new InetSocketAddress(LOOPBACK, port), 3000);
         socket.setSoTimeout(3000);
+        return upgradeWebSocket(socket, port, extraHeaders);
+    }
+
+    private static Socket upgradeWebSocket(Socket socket, int port, String extraHeaders)
+            throws IOException {
         String key = Base64.getEncoder().encodeToString(new byte[] {
             1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16
         });
