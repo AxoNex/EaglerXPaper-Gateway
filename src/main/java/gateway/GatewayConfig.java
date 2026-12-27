@@ -22,7 +22,6 @@ public final class GatewayConfig {
     private final ProxyMode proxyMode;
     private final List<String> trustedProxies;
     private final String statusMotd;
-    private final String statusVersionLabel;
     private final int statusProtocol;
     private final Path statusIconFile;
 
@@ -38,7 +37,6 @@ public final class GatewayConfig {
         proxyMode = proxyMode(text(properties, "proxy-protocol.mode", "off"));
         trustedProxies = List.copyOf(lines(properties, "trusted-proxies"));
         statusMotd = text(properties, "status.motd", "A Minecraft gateway");
-        statusVersionLabel = text(properties, "status.version-label", "");
         statusProtocol = boundedInt(properties, "status.protocol", -1, -1, Integer.MAX_VALUE);
         statusIconFile = optionalPath(properties, "status.icon");
         if ((certificateFile == null) != (privateKeyFile == null) || tlsEnabled && certificateFile == null) {
@@ -63,7 +61,6 @@ public final class GatewayConfig {
     public ProxyMode proxyMode() { return proxyMode; }
     public List<String> trustedProxies() { return trustedProxies; }
     public String statusMotd() { return statusMotd; }
-    public String statusVersionLabel() { return statusVersionLabel; }
     public int statusProtocol() { return statusProtocol; }
     public Path statusIconFile() { return statusIconFile; }
 

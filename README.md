@@ -16,9 +16,9 @@ This repository is still at the bootstrap stage. It contains tested, dependency-
 
 - `TrustedProxies` parses IPv4/IPv6 literal addresses and CIDR ranges. Forwarding headers are accepted only when the immediate socket peer belongs to an explicitly trusted range.
 - `ProxyProtocolEncoder` emits HAProxy PROXY protocol v1 and v2 headers for TCP over IPv4 or IPv6.
-- `GatewayConfig` validates listener, backend, TLS-file, PROXY-output, trusted-proxy, and status settings. TLS defaults off; PROXY output defaults off. Enabling TLS requires both configured files, but certificate loading is not wired yet.
+- `GatewayConfig` validates listener, backend, TLS-file, PROXY-output, trusted-proxy, and status settings. TLS defaults off; PROXY output defaults off. Enabling TLS requires both configured files, but certificate loading is not wired yet. `status.protocol` must be supplied separately; `-1` means unset.
 - `BackendConnector` opens an ordinary TCP connection to the configured Paper/HAProxy endpoint. It optionally sends one PROXY v1/v2 header before forwarding bytes. When PROXY is enabled, the caller must supply a validated, resolved browser address and source port of the same address family. A bidirectional relay copies TCP bytes without inspecting Minecraft packets.
-- The status settings are data only at this stage. No HTTP status server is started and no Paper version is queried yet.
+- `MinecraftStatus` renders a Minecraft status JSON document from an explicitly supplied running-server version, a separate protocol number, MOTD, player counts, and an optional validated 64x64 PNG icon. Its `version.name` comes only from the supplied server version, not a gateway/plugin version constant. No Paper version probe or HTTP status listener is wired yet.
 
 These building blocks do **not** make the repository deployable as a plugin. There is no `plugin.yml`, no lifecycle integration, no WebSocket server, and no Eagler handshake implementation. Do not install this repository as a Paper plugin.
 
@@ -31,6 +31,7 @@ javac -d out $(find src/main/java src/test/java -name '*.java')
 java -ea -cp out gateway.ProxyProtocolEncoderTest
 java -ea -cp out gateway.TrustedProxiesTest
 java -ea -cp out gateway.GatewayCoreTest
+java -ea -cp out gateway.MinecraftStatusTest
 ```
 
 On Windows, compile with `javac -d out (Get-ChildItem src -Recurse -Filter *.java).FullName` in PowerShell, or use `mvn test` once the Maven build has been added.
