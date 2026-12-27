@@ -64,7 +64,7 @@ Compile the dependency-free test drivers and run every suite explicitly:
 
 ```bash
 mvn -B -q -DskipTests package
-javac -encoding UTF-8 --release 17 -cp target/classes -d out $(find src/test/java -name '*.java')
+javac -encoding UTF-8 --release 25 -cp target/classes -d out $(find src/test/java -name '*.java')
 for t in BackendStatusProbeTest GatewayCoreTest MinecraftStatusTest PaperStatusSourceTest ProxyProtocolEncoderTest StatusHttpServerTest TrustedProxiesTest WebSocketConnectionTest WebSocketGatewayIntegrationTest WebSocketProtocolTest; do
   java -ea -cp "out:target/classes" "gateway.$t" || exit 1
 done
