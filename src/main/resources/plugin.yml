@@ -1,0 +1,6 @@
+name: WebGateway
+version: 0.1.0
+main: gateway.paper.WebGatewayPlugin
+api-version: '1.21'
+description: Independent WebSocket gateway for browser Minecraft clients
+author: AxoNex

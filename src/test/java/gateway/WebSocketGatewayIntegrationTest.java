@@ -18,6 +18,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Real-socket tests for relay framing, PROXY source resolution, and live status. */
 public final class WebSocketGatewayIntegrationTest {
@@ -28,6 +29,7 @@ public final class WebSocketGatewayIntegrationTest {
         proxyHeaderRejectedFromUntrustedPeer();
         proxyHeaderAcceptedFromTrustedPeer();
         statusReportsProbedVersionProtocolAndPlayers();
+        statusReportsLivePaperSourceCounts();
         System.out.println("WebSocketGatewayIntegrationTest PASS");
     }
 
@@ -141,6 +143,44 @@ public final class WebSocketGatewayIntegrationTest {
         p.setProperty("backend.port", String.valueOf(backendPort));
         p.setProperty("backend.timeout-ms", "2000");
         return p;
+    }
+
+    private static void statusReportsLivePaperSourceCounts() throws Exception {
+        AtomicInteger online = new AtomicInteger(2);
+        try (ServerSocket unusedBackend = new ServerSocket(0, 1, LOOPBACK)) {
+            Properties p = base(unusedBackend.getLocalPort());
+            p.setProperty("status.enabled", "true");
+            p.setProperty("status.port", "0");
+            p.setProperty("status.motd", "Live Paper status");
+            WebSocketGateway.StatusSource source = () -> new BackendStatusProbe.Result(
+                    "Paper 26.3", 777, online.get(), 42);
+            try (WebSocketGateway gateway = new WebSocketGateway(GatewayConfig.load(p), source).start()) {
+                expect(gateway.statusPort() > 0, "status port 0 did not bind an ephemeral port");
+                String first = getStatus(gateway.statusPort());
+                expect(first.contains("\"name\":\"Paper 26.3\"")
+                        && first.contains("\"protocol\":777")
+                        && first.contains("\"online\":2")
+                        && first.contains("\"max\":42")
+                        && first.contains("\"text\":\"Live Paper status\""),
+                        "status did not reflect the live source: " + first);
+                online.set(5);
+                String second = getStatus(gateway.statusPort());
+                expect(second.contains("\"online\":5"), "status player count was cached: " + second);
+            }
+        }
+    }
+
+    private static String getStatus(int port) throws IOException {
+        try (Socket http = new Socket()) {
+            http.connect(new InetSocketAddress(LOOPBACK, port), 3000);
+            http.setSoTimeout(3000);
+            http.getOutputStream().write(("GET /status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.ISO_8859_1));
+            http.getOutputStream().flush();
+            String response = new String(http.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            expect(response.startsWith("HTTP/1.1 200 "), "status endpoint did not return 200: " + response);
+            return response.substring(response.indexOf("\r\n\r\n") + 4);
+        }
     }
 
     private static int freePort() throws IOException {

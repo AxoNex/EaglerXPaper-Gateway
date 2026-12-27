@@ -44,6 +44,7 @@ public final class WebSocketGateway implements AutoCloseable {
     private static final int MAX_CHUNK = 16 * 1024;
 
     private final GatewayConfig config;
+    private final StatusSource statusSource;
     private final ServerSocket listener;
     private final StatusHttpServer statusServer;
     private final byte[] statusIcon;
@@ -56,8 +57,19 @@ public final class WebSocketGateway implements AutoCloseable {
     });
     private final AtomicBoolean running = new AtomicBoolean();
 
+    /** Supplies the live server metrics used by the status response. */
+    @FunctionalInterface
+    public interface StatusSource {
+        BackendStatusProbe.Result sample() throws IOException;
+    }
+
     public WebSocketGateway(GatewayConfig config) throws IOException {
+        this(config, backendStatusSource(Objects.requireNonNull(config, "config")));
+    }
+
+    public WebSocketGateway(GatewayConfig config, StatusSource statusSource) throws IOException {
         this.config = Objects.requireNonNull(config, "config");
+        this.statusSource = Objects.requireNonNull(statusSource, "statusSource");
         SSLContext tlsContext = null;
         if (config.tlsEnabled()) {
             try {
@@ -95,6 +107,11 @@ public final class WebSocketGateway implements AutoCloseable {
         }
     }
 
+    private static StatusSource backendStatusSource(GatewayConfig config) {
+        return () -> BackendStatusProbe.probe(
+                config.backendHost(), config.backendPort(), config.connectTimeoutMillis());
+    }
+
     public int localPort() {
         return listener.getLocalPort();
     }
@@ -104,10 +121,9 @@ public final class WebSocketGateway implements AutoCloseable {
         return statusServer == null ? -1 : statusServer.localPort();
     }
 
-    /** Current status is probed from the running backend on each request. */
+    /** Current status is sampled from the configured live source on each request. */
     public MinecraftStatus currentStatus() throws IOException {
-        BackendStatusProbe.Result backend = BackendStatusProbe.probe(
-                config.backendHost(), config.backendPort(), config.connectTimeoutMillis());
+        BackendStatusProbe.Result backend = statusSource.sample();
         return MinecraftStatus.fromBackend(backend, config.statusMotd(),
                 backend.onlinePlayers(), backend.maxPlayers(), statusIcon);
     }
@@ -122,6 +138,17 @@ public final class WebSocketGateway implements AutoCloseable {
             }
         } catch (IOException ex) {
             running.set(false);
+            try {
+                listener.close();
+            } catch (IOException ignored) {
+            }
+            if (statusServer != null) {
+                try {
+                    statusServer.close();
+                } catch (IOException ignored) {
+                }
+            }
+            sessions.shutdownNow();
             throw ex;
         }
         Thread accept = new Thread(this::acceptLoop, "gateway-websocket-accept");
