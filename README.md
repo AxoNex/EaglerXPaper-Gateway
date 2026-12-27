@@ -10,12 +10,17 @@ Target transport is WebSocket (`ws://` or `wss://`, TLS off by default) and HAPr
 
 ## Current status
 
-This repository is at the bootstrap stage. It contains tested, dependency-free building blocks for trusted forwarding-address resolution and PROXY protocol encoding. The browser protocol terminator, Paper plugin bootstrap, backend relay, and status/MOTD endpoint are not implemented yet, so this repository does **not** yet provide a runnable server gateway.
+This repository is still at the bootstrap stage. It contains tested, dependency-free building blocks for configuration, trusted forwarding-address resolution, PROXY protocol encoding, and a plain TCP backend handoff. The browser WebSocket/Eagler protocol terminator, Paper plugin bootstrap, runnable listener, and status/MOTD endpoint are not implemented yet, so this repository does **not** yet provide a runnable server gateway.
 
 ## Building blocks
 
 - `TrustedProxies` parses IPv4/IPv6 literal addresses and CIDR ranges. Forwarding headers are accepted only when the immediate socket peer belongs to an explicitly trusted range.
 - `ProxyProtocolEncoder` emits HAProxy PROXY protocol v1 and v2 headers for TCP over IPv4 or IPv6.
+- `GatewayConfig` validates listener, backend, TLS-file, PROXY-output, trusted-proxy, and status settings. TLS defaults off; PROXY output defaults off. Enabling TLS requires both configured files, but certificate loading is not wired yet.
+- `BackendConnector` opens an ordinary TCP connection to the configured Paper/HAProxy endpoint. It optionally sends one PROXY v1/v2 header before forwarding bytes. When PROXY is enabled, the caller must supply a validated, resolved browser address and source port of the same address family. A bidirectional relay copies TCP bytes without inspecting Minecraft packets.
+- The status settings are data only at this stage. No HTTP status server is started and no Paper version is queried yet.
+
+These building blocks do **not** make the repository deployable as a plugin. There is no `plugin.yml`, no lifecycle integration, no WebSocket server, and no Eagler handshake implementation. Do not install this repository as a Paper plugin.
 
 ## Development
 
@@ -25,6 +30,7 @@ Sources target Java 17. The unit tests have no third-party dependencies:
 javac -d out $(find src/main/java src/test/java -name '*.java')
 java -ea -cp out gateway.ProxyProtocolEncoderTest
 java -ea -cp out gateway.TrustedProxiesTest
+java -ea -cp out gateway.GatewayCoreTest
 ```
 
 On Windows, compile with `javac -d out (Get-ChildItem src -Recurse -Filter *.java).FullName` in PowerShell, or use `mvn test` once the Maven build has been added.
