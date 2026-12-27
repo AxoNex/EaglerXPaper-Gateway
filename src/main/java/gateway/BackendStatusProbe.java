@@ -22,7 +22,7 @@ public final class BackendStatusProbe {
     private BackendStatusProbe() {
     }
 
-    public record Result(String name, int protocol) {
+    public record Result(String name, int protocol, int onlinePlayers, int maxPlayers) {
         public Result {
             if (name == null || name.trim().isEmpty() || name.indexOf('\n') >= 0 || name.indexOf('\r') >= 0) {
                 throw new IllegalArgumentException("Backend returned an invalid version name");
@@ -30,7 +30,14 @@ public final class BackendStatusProbe {
             if (protocol < 0) {
                 throw new IllegalArgumentException("Backend returned an invalid protocol number");
             }
+            if (onlinePlayers < 0 || maxPlayers < 0 || onlinePlayers > maxPlayers) {
+                throw new IllegalArgumentException("Backend returned invalid player counts");
+            }
             name = name.trim();
+        }
+
+        public Result(String name, int protocol) {
+            this(name, protocol, 0, 0);
         }
     }
 
@@ -138,7 +145,7 @@ public final class BackendStatusProbe {
         throw new IOException("VarInt is too long");
     }
 
-    /** Extracts only the top-level version.name and version.protocol values. */
+    /** Extracts the backend's top-level version and player counts. */
     static Result parseVersion(String json) throws IOException {
         Objects.requireNonNull(json, "json");
         JsonReader reader = new JsonReader(json);
@@ -146,6 +153,8 @@ public final class BackendStatusProbe {
         reader.expect('{');
         String name = null;
         Integer protocol = null;
+        Integer onlinePlayers = null;
+        Integer maxPlayers = null;
         while (reader.consumeIf('}') == false) {
             String key = reader.readString();
             reader.expect(':');
@@ -168,6 +177,25 @@ public final class BackendStatusProbe {
                         break;
                     }
                 }
+            } else if ("players".equals(key)) {
+                reader.skipWhitespace();
+                reader.expect('{');
+                while (reader.consumeIf('}') == false) {
+                    String field = reader.readString();
+                    reader.expect(':');
+                    if ("online".equals(field)) {
+                        onlinePlayers = reader.readInt();
+                    } else if ("max".equals(field)) {
+                        maxPlayers = reader.readInt();
+                    } else {
+                        reader.skipValue();
+                    }
+                    if (reader.consumeIf('}') == false) {
+                        reader.expect(',');
+                    } else {
+                        break;
+                    }
+                }
             } else {
                 reader.skipValue();
             }
@@ -180,7 +208,13 @@ public final class BackendStatusProbe {
         if (name == null || protocol == null) {
             throw new IOException("Backend status omitted version.name or version.protocol");
         }
-        return new Result(name, protocol);
+        if (onlinePlayers == null || maxPlayers == null) {
+            throw new IOException("Backend status omitted players.online or players.max");
+        }
+        if (onlinePlayers < 0 || maxPlayers < 0 || onlinePlayers > maxPlayers) {
+            throw new IOException("Backend status returned invalid player counts");
+        }
+        return new Result(name, protocol, onlinePlayers, maxPlayers);
     }
 
     private static final class JsonReader {

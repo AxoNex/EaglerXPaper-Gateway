@@ -33,7 +33,8 @@ public final class StatusMain {
         StatusHttpServer.StatusProvider provider = () -> {
             BackendStatusProbe.Result backend = BackendStatusProbe.probe(
                     config.backendHost(), config.backendPort(), config.connectTimeoutMillis());
-            return MinecraftStatus.fromBackend(backend, config.statusMotd(), 0, 0, icon);
+            return MinecraftStatus.fromBackend(backend, config.statusMotd(),
+                    backend.onlinePlayers(), backend.maxPlayers(), icon);
         };
         StatusHttpServer server = new StatusHttpServer(
                 InetAddress.getByName(config.listenHost()), config.listenPort(), provider).start();

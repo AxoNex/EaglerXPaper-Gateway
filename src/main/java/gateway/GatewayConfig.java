@@ -21,9 +21,13 @@ public final class GatewayConfig {
     private final Path privateKeyFile;
     private final ProxyMode proxyMode;
     private final List<String> trustedProxies;
+    private final String trustedProxyHeader;
     private final String statusMotd;
     private final int statusProtocol;
     private final Path statusIconFile;
+    private final boolean statusEnabled;
+    private final String statusHost;
+    private final int statusPort;
 
     private GatewayConfig(Properties properties) {
         listenHost = text(properties, "listen.host", "0.0.0.0");
@@ -36,9 +40,13 @@ public final class GatewayConfig {
         privateKeyFile = tlsEnabled ? requiredPath(properties, "tls.private-key") : optionalPath(properties, "tls.private-key");
         proxyMode = proxyMode(text(properties, "proxy-protocol.mode", "off"));
         trustedProxies = List.copyOf(lines(properties, "trusted-proxies"));
+        trustedProxyHeader = httpHeaderName(text(properties, "trusted-proxy.header", "x-real-ip"));
         statusMotd = text(properties, "status.motd", "A Minecraft gateway");
         statusProtocol = boundedInt(properties, "status.protocol", -1, -1, Integer.MAX_VALUE);
         statusIconFile = optionalPath(properties, "status.icon");
+        statusEnabled = bool(properties, "status.enabled", false);
+        statusHost = text(properties, "status.host", "127.0.0.1");
+        statusPort = boundedInt(properties, "status.port", 8081, 0, 65535);
         if ((certificateFile == null) != (privateKeyFile == null) || tlsEnabled && certificateFile == null) {
             throw new IllegalArgumentException("TLS requires both tls.certificate and tls.private-key");
         }
@@ -60,9 +68,21 @@ public final class GatewayConfig {
     public Path privateKeyFile() { return privateKeyFile; }
     public ProxyMode proxyMode() { return proxyMode; }
     public List<String> trustedProxies() { return trustedProxies; }
+    public String trustedProxyHeader() { return trustedProxyHeader; }
     public String statusMotd() { return statusMotd; }
     public int statusProtocol() { return statusProtocol; }
     public Path statusIconFile() { return statusIconFile; }
+    public boolean statusEnabled() { return statusEnabled; }
+    public String statusHost() { return statusHost; }
+    public int statusPort() { return statusPort; }
+
+    private static String httpHeaderName(String raw) {
+        String value = raw.toLowerCase(Locale.ROOT);
+        if (!value.matches("[!#$%&'*+.^_`|~0-9a-z-]+")) {
+            throw new IllegalArgumentException("Invalid HTTP header name: trusted-proxy.header");
+        }
+        return value;
+    }
 
     private static String text(Properties p, String key, String fallback) {
         String raw = p.getProperty(key);

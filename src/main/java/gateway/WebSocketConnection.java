@@ -17,13 +17,16 @@ import java.util.Objects;
 public final class WebSocketConnection implements Closeable {
     private final InputStream input;
     private final OutputStream output;
+    private final WebSocketHandshake.Request request;
     private final int maxFrameBytes;
     private final int maxMessageBytes;
     private boolean closeSent;
 
-    private WebSocketConnection(InputStream input, OutputStream output, int maxFrameBytes, int maxMessageBytes) {
+    private WebSocketConnection(InputStream input, OutputStream output, WebSocketHandshake.Request request,
+            int maxFrameBytes, int maxMessageBytes) {
         this.input = input;
         this.output = output;
+        this.request = request;
         this.maxFrameBytes = maxFrameBytes;
         this.maxMessageBytes = maxMessageBytes;
     }
@@ -40,7 +43,12 @@ public final class WebSocketConnection implements Closeable {
         String response = WebSocketHandshake.accept(request);
         output.write(response.getBytes(StandardCharsets.ISO_8859_1));
         output.flush();
-        return new WebSocketConnection(input, output, maxFrameBytes, maxMessageBytes);
+        return new WebSocketConnection(input, output, request, maxFrameBytes, maxMessageBytes);
+    }
+
+    /** The accepted HTTP upgrade request, including its headers. */
+    public WebSocketHandshake.Request request() {
+        return request;
     }
 
     /** Returns the next complete binary message, or null after a close frame/clean EOF. */
@@ -99,7 +107,7 @@ public final class WebSocketConnection implements Closeable {
         }
     }
 
-    public void sendBinary(byte[] payload) throws IOException {
+    public synchronized void sendBinary(byte[] payload) throws IOException {
         Objects.requireNonNull(payload, "payload");
         if (closeSent) {
             throw new IOException("WebSocket close has already been sent");
@@ -109,7 +117,7 @@ public final class WebSocketConnection implements Closeable {
 
     /** Sends a normal close and is idempotent. The underlying streams remain owned by the caller. */
     @Override
-    public void close() throws IOException {
+    public synchronized void close() throws IOException {
         if (!closeSent) {
             closeSent = true;
             WebSocketFrameCodec.writeServerFrame(output, true, WebSocketFrameCodec.OPCODE_CLOSE,
@@ -124,13 +132,13 @@ public final class WebSocketConnection implements Closeable {
         fragments.writeBytes(payload);
     }
 
-    private void sendControl(int opcode, byte[] payload) throws IOException {
+    private synchronized void sendControl(int opcode, byte[] payload) throws IOException {
         if (!closeSent) {
             WebSocketFrameCodec.writeServerFrame(output, true, opcode, payload);
         }
     }
 
-    private void fail(int code, String reason) throws IOException {
+    private synchronized void fail(int code, String reason) throws IOException {
         if (!closeSent) {
             closeSent = true;
             byte[] text = reason.getBytes(StandardCharsets.UTF_8);

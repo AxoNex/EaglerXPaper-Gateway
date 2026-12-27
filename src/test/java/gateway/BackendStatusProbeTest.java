@@ -25,6 +25,8 @@ public final class BackendStatusProbeTest {
         BackendStatusProbe.Result result = BackendStatusProbe.parseVersion(json);
         expect("Paper 26.3".equals(result.name()), "must use backend version name");
         expect(result.protocol() == 777, "must use backend protocol");
+        expect(result.onlinePlayers() == 3 && result.maxPlayers() == 20,
+                "must use backend player counts");
         boolean rejected = false;
         try {
             BackendStatusProbe.parseVersion("{\"version\":{\"name\":\"Paper 26.3\"}}");
@@ -46,9 +48,13 @@ public final class BackendStatusProbeTest {
                 byte[] received = request.get();
                 expect("Paper 26.3".equals(result.name()), "probed name");
                 expect(result.protocol() == 777, "probed protocol");
-                String statusJson = MinecraftStatus.fromBackend(result, "Gateway MOTD", 0, 20, null).toJson();
+                expect(result.onlinePlayers() == 1 && result.maxPlayers() == 20, "probed player counts");
+                String statusJson = MinecraftStatus.fromBackend(result, "Gateway MOTD",
+                        result.onlinePlayers(), result.maxPlayers(), null).toJson();
                 expect(statusJson.contains("\"name\":\"Paper 26.3\"")
-                        && statusJson.contains("\"protocol\":777"), "status uses probed backend version");
+                        && statusJson.contains("\"protocol\":777")
+                        && statusJson.contains("\"online\":1")
+                        && statusJson.contains("\"max\":20"), "status uses probed backend data");
                 expect(received.length >= 2, "handshake and status request were sent");
                 expect((received[0] & 0xff) == 0, "first packet id is handshake");
                 expect((received[received.length - 2] & 0xff) == 1 && received[received.length - 1] == 0,
