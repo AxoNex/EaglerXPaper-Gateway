@@ -42,6 +42,18 @@ public final class MinecraftStatus {
         this.iconPng = iconPng == null ? null : iconPng.clone();
     }
 
+    /** Uses the version and protocol reported by the running backend, not gateway constants. */
+    public static MinecraftStatus fromBackend(
+            BackendStatusProbe.Result backend,
+            String motd,
+            int onlinePlayers,
+            int maxPlayers,
+            byte[] iconPng) {
+        Objects.requireNonNull(backend, "backend");
+        return new MinecraftStatus(
+                backend.name(), backend.protocol(), motd, onlinePlayers, maxPlayers, iconPng);
+    }
+
     /** Loads and validates the configured 64x64 PNG favicon, or returns null when unset. */
     public static byte[] loadIcon(Path configured) throws IOException {
         if (configured == null) {

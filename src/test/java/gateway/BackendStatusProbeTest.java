@@ -46,6 +46,9 @@ public final class BackendStatusProbeTest {
                 byte[] received = request.get();
                 expect("Paper 26.3".equals(result.name()), "probed name");
                 expect(result.protocol() == 777, "probed protocol");
+                String statusJson = MinecraftStatus.fromBackend(result, "Gateway MOTD", 0, 20, null).toJson();
+                expect(statusJson.contains("\"name\":\"Paper 26.3\"")
+                        && statusJson.contains("\"protocol\":777"), "status uses probed backend version");
                 expect(received.length >= 2, "handshake and status request were sent");
                 expect((received[0] & 0xff) == 0, "first packet id is handshake");
                 expect((received[received.length - 2] & 0xff) == 1 && received[received.length - 1] == 0,
