@@ -18,7 +18,7 @@ The rebuilt plugin was also exercised locally with HAProxy 3.5.1 in front of Pap
 
 ## Building and installing
 
-Requirements: JDK 26 for this Paper API/build, Maven 3.9+, and network access to PaperMC and Maven Central on the first build.
+Building requires JDK 25 or newer and Maven 3.9+, plus network access to PaperMC and Maven Central on the first build. Make sure Maven itself runs on JDK 25 or newer: Maven uses `JAVA_HOME`, which can differ from the `java` on `PATH`. The POM sets `maven.compiler.release=25`, producing Java 25 class files (major version 69); a clean build with Oracle JDK 25.0.5 was verified against this source. The earlier live Paper check used JDK 26 for the Paper process, so that runtime result is separate from the build toolchain.
 
 ```bash
 mvn -B clean package
